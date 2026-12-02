@@ -9,10 +9,40 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     steps:
-      - name: Check Melon Ticket
-        uses: mooyoul/melon-ticket-actions@master
-        with:
-          product-id: 214071
-          schedule-id: 100003
-          seat-id: 10000
-          slack-incoming-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+      - name: Check Melon Ticket VIP
+        env:
+          SLACK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          python3 - << 'EOF'
+          import os, json, urllib.request
+
+          url = "https://ticket.melon.com/tktapi/product/seat/seatMapList.json?v=1"
+          data = "prodId=214071&scheduleNo=100003&seatGradeNo=10000&pocCode=SC0002&sellTypeCode=ST0002".encode("utf-8")
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Referer": "https://ticket.melon.com/performance/index.htm?prodId=214071",
+              "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+              "Accept": "application/json, text/javascript, */*; q=0.01",
+              "X-Requested-With": "XMLHttpRequest"
+          }
+
+          req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=10) as res:
+                  body = res.read().decode("utf-8")
+                  print("응답 성공:", body[:300])
+                  parsed = json.loads(body)
+                  # 잔여석이 있거나 좌석 맵 데이터가 열리면 슬랙 알림 발송
+                  seat_list = parsed.get("seatData", {}).get("st", [])
+                  if seat_list or "seat" in body:
+                      msg = {"text": "🚨 [엔시티 위시 1/14 VIP석] 멜론티켓 좌석 데이터 감지됨! 지금 바로 확인해: https://ticket.melon.com/performance/index.htm?prodId=214071"}
+                      slack_req = urllib.request.Request(
+                          os.environ["SLACK_URL"],
+                          data=json.dumps(msg).encode("utf-8"),
+                          headers={"Content-Type": "application/json"}
+                      )
+                      urllib.request.urlopen(slack_req)
+          except Exception as e:
+              print("에러 발생:", e)
+              raise e
+          EOF
